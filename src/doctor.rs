@@ -352,15 +352,23 @@ fn check_codex(privacy: bool) -> Vec<Check> {
 fn check_claude() -> Vec<Check> {
     let path = claude_credentials_path();
     let mut out = Vec::new();
-    if path.exists() {
+    let keychain = crate::providers::claude::macos_keychain_payload();
+    if keychain.is_some() || path.exists() {
         out.push(Check {
             status: CheckStatus::Pass,
             name: "claude credentials".into(),
-            detail: paths::display_path(&path),
+            detail: if keychain.is_some() {
+                "macOS Keychain (Claude Code-credentials)".into()
+            } else {
+                paths::display_path(&path)
+            },
         });
-        if let Ok(raw) = fs::read_to_string(&path)
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
-        {
+        let payload = keychain.or_else(|| {
+            fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        });
+        if let Some(v) = payload {
             let oauth = v.get("claudeAiOauth").or_else(|| v.get("claude_ai_oauth"));
             if let Some(oauth) = oauth {
                 if let Some(t) = oauth

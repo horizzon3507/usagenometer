@@ -492,7 +492,10 @@ fn claude_auth() -> Check {
         "CLAUDE_CREDENTIALS_PATH",
         home().join(".claude/.credentials.json"),
     );
-    let value = match json_file(&path) {
+    let value = match super::claude::macos_keychain_payload()
+        .map(Ok)
+        .unwrap_or_else(|| json_file(&path))
+    {
         Ok(value) => value,
         Err(check) if check.0 == CredentialStatus::Missing => {
             let payload = if has_command("secret-tool") {
