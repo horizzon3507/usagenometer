@@ -140,7 +140,40 @@ fn load_oauth_auth() -> Result<Auth, String> {
     })
 }
 
+/// macOS: Claude Code keeps its live OAuth credentials in the login Keychain
+/// (generic password, service "Claude Code-credentials"). Returns `None` off macOS,
+/// when `CLAUDE_CREDENTIALS_PATH` is set, or when the item is missing/unreadable.
+pub fn macos_keychain_payload() -> Option<Value> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    if std::env::var("CLAUDE_CREDENTIALS_PATH").is_ok_and(|v| !v.trim().is_empty()) {
+        return None;
+    }
+    let output = Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-s",
+            "Claude Code-credentials",
+            "-w",
+        ])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    serde_json::from_str(text).ok()
+}
+
 fn read_credentials_payload() -> Result<Value, String> {
+    // macOS Keychain holds the live (auto-refreshed) token; the file may be stale.
+    if let Some(payload) = macos_keychain_payload() {
+        return Ok(payload);
+    }
+
     let path = credentials_path();
     if path.exists() {
         let raw = fs::read_to_string(&path).map_err(|e| {
